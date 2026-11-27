@@ -1,0 +1,62 @@
+# === Workspace Tooling, Docs & Secrets (keep out of git) ===
+.agent/
+.agents/
+.impeccable/
+docs/
+secrets/
+
+# === Environment & Secrets (NEVER COMMIT) ===
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*firebase-adminsdk*.json
+serviceAccountKey*.json
+*.pem
+*.key
+*.keystore
+
+# === Local Dev Fallback Data & Firebase Emulators ===
+backend/.local_data/
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+*.db
+*.sqlite3
+
+# === Python / Backend ===
+backend/.venv/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# === React.js / Vite Frontend (Phase 2) & Future APK ===
+frontend/node_modules/
+node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/dev-dist/
+frontend/android/
+*.apk
+*.aab
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# === Logs & OS / IDE ===
+*.log
+logs/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
