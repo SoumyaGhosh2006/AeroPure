@@ -1,0 +1,13 @@
+{
+  "name": "aeropure-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.e2e.test.mjs",
+    "test:selftest": "node --test tests/harness.selftest.test.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.1"
+  }
+}

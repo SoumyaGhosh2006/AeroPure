@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from app.auth import AuthenticatedUser, get_current_user
 from app.db import db_store
 from app.models.schemas import CookingPrepRequest, CopilotAskRequest
+from app.routers.household import require_user_location
 from app.security import get_client_ip, rate_limiter, validate_and_sanitize_image
 from app.services.aqi_weather import fetch_hourly_aqi_and_weather
 from app.services.copilot import answer_copilot, generate_cooking_prep
@@ -37,14 +38,15 @@ async def cooking_prep(
         duration_min=duration_min,
     )
 
+    user_doc = db_store.get_user_doc(user.uid)
+    loc = require_user_location(user_doc)
+
     images: list[tuple[bytes, str]] | None = None
     if photo is not None:
         raw = await photo.read()
         images = [validate_and_sanitize_image(raw)]
 
-    user_doc = db_store.get_user_doc(user.uid)
-    loc = user_doc.get("location", {"lat": 28.6139, "lng": 77.2090, "timezone": "Asia/Kolkata"})
-    aqi = await fetch_hourly_aqi_and_weather(loc["lat"], loc["lng"], loc.get("timezone", "Asia/Kolkata"))
+    aqi = await fetch_hourly_aqi_and_weather(loc["lat"], loc["lng"], loc.get("timezone") or "UTC")
 
     return await generate_cooking_prep(req_model, outdoor_pm25=aqi["current_pm25"], images=images)
 
@@ -59,9 +61,9 @@ async def ask_copilot(
     rate_limiter.check_rate_limit("ai", ip=get_client_ip(request), account_id=user.uid)
 
     user_doc = db_store.get_user_doc(user.uid)
-    loc = user_doc.get("location", {"lat": 28.6139, "lng": 77.2090, "timezone": "Asia/Kolkata"})
-    hh = user_doc.get("household", {})
-    aqi = await fetch_hourly_aqi_and_weather(loc["lat"], loc["lng"], loc.get("timezone", "Asia/Kolkata"))
+    loc = require_user_location(user_doc)
+    hh = user_doc.get("household") or {}
+    aqi = await fetch_hourly_aqi_and_weather(loc["lat"], loc["lng"], loc.get("timezone") or "UTC")
 
     room_summary = None
     if payload.room_id:

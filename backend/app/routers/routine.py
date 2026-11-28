@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from app.auth import AuthenticatedUser, get_current_user
 from app.db import db_store
+from app.routers.household import require_user_location
 from app.security import get_client_ip, rate_limiter
 from app.services.aqi_weather import fetch_hourly_aqi_and_weather
 from app.services.notifier import schedule_daily_alarms
@@ -25,11 +26,14 @@ async def get_today_routine(
     rate_limiter.check_rate_limit("user", ip=get_client_ip(request), account_id=user.uid)
 
     user_doc = db_store.get_user_doc(user.uid)
-    loc = user_doc.get("location", {"city": "Delhi", "lat": 28.6139, "lng": 77.2090, "timezone": "Asia/Kolkata"})
-    hh = user_doc.get(
-        "household",
-        {"adults": 2, "kids": 0, "elderly": 0, "purifier_cadr_m3h": 230.0, "dinner_time": "20:00"},
-    )
+    loc = require_user_location(user_doc)
+    hh = user_doc.get("household") or {
+        "adults": 2,
+        "kids": 0,
+        "elderly": 0,
+        "purifier_cadr_m3h": 230.0,
+        "dinner_time": "20:00",
+    }
     rooms = list(db_store.list_subdocs(user.uid, "rooms").values())
     primary_room = rooms[0] if rooms else None
 
@@ -37,7 +41,7 @@ async def get_today_routine(
     purifier_eff = float(primary_room["heatmap"]["current_efficiency"]) if primary_room else 0.78
     dinner_time = hh.get("dinner_time", "20:00")
     dinner_hour = int(dinner_time.split(":")[0])
-    tz_name = loc.get("timezone", "Asia/Kolkata")
+    tz_name = loc.get("timezone") or "UTC"
 
     aqi = await fetch_hourly_aqi_and_weather(loc["lat"], loc["lng"], tz_name)
     sim = simulate_24h_and_flush(
@@ -59,31 +63,31 @@ async def get_today_routine(
         {
             "id": "seal",
             "time_window": "Morning & Night",
-            "title": "Keep Room Sealed Against Inversion",
+            "title": "Keep Windows & Doors Closed",
             "instruction": (
-                f"Outdoor PM2.5 is {aqi['current_pm25']} ug/m3 (NAQI ~{aqi['realtime_naqi']}). "
-                "Keep balcony gap sealed and run purifier on Medium (Speed 2)."
+                f"Outside air is at {aqi['realtime_naqi']} NAQI. "
+                "Keep balcony and window gaps closed, and run your purifier on Medium."
             ),
-            "impact": f"Cuts daily inhaled PM2.5 by {sim['pm25_ug_avoided_daily']} ug (~{sim['cigarettes_equiv_avoided']} cigs/day avoided)",
+            "impact": f"Cuts daily smoke breathed in (~{sim['cigarettes_equiv_avoided']} fewer cigs/day)",
         },
         {
             "id": "flush",
             "time_window": flush_label,
-            "title": f"Safe {sim['flush_duration_min']}-Min CO2 Flush Window",
+            "title": f"Safe {sim['flush_duration_min']}-Min Fresh Air Break",
             "instruction": (
-                f"Best outdoor dispersion window (~{sim['outdoor_pm25_at_flush']} ug/m3). "
-                "Open balcony + room door for 12 mins, then close and run Turbo for 10 mins."
+                "Outside air clears slightly in this window. "
+                "Open your balcony and room door for 12 mins to clear stuffy indoor air, then close up and run purifier on High for 10 mins."
             ),
-            "impact": f"Drops CO2 from {int(sim['co2_before_flush_ppm'])} -> {int(sim['co2_after_flush_ppm'])} ppm (prevents {int(sim['peak_co2_sealed_ppm'])} ppm fog)",
+            "impact": f"Clears stuffy indoor CO2 ({int(sim['co2_before_flush_ppm'])} → {int(sim['co2_after_flush_ppm'])} ppm) without letting heavy smog settle",
         },
         {
             "id": "evening",
             "time_window": f"15m before {dinner_time}",
-            "title": "Pre-Cooking Plume & Low-Emission Swap",
+            "title": "Evening Cooking Smoke Protection",
             "instruction": (
-                "Close bedroom doors before tadka, pre-run kitchen exhaust 3 mins early, and skip incense/coils tonight."
+                "Shut bedroom doors before cooking or tadka, turn on the kitchen exhaust 3 mins early, and skip incense/coils tonight."
             ),
-            "impact": f"Saves ~{sim['hepa_days_saved_monthly']} HEPA filter days/mo (~₹{sim['inr_saved_monthly']}/mo saved)",
+            "impact": f"Saves ~{sim['hepa_days_saved_monthly']} filter days/mo (~₹{sim['inr_saved_monthly']}/mo saved)",
         },
     ]
 
@@ -102,7 +106,7 @@ async def get_today_routine(
 
     plan_doc = {
         "date": date_str,
-        "city": loc.get("city", "Delhi"),
+        "city": loc.get("city") or "Live Location",
         "aqi_summary": {k: v for k, v in aqi.items() if not k.startswith("hourly_")},
         "actions": actions,
         "direct_impact": {

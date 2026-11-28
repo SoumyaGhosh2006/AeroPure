@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #F6F5F0;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #ECEAE2;
+  --border-hairline: #E4E1D8;
+
+  --ink-primary: #17221E;
+  --ink-secondary: #4C5953;
+
+  --accent-primary: #0F5C6E;
+  --accent-primary-hover: #0B4958;
+
+  --status-safe: #1C7C54;
+  --status-safe-bg: #E7F5EE;
+  --status-warn: #C76713;
+  --status-warn-bg: #FDF1E3;
+  --status-severe: #B83B28;
+  --status-severe-bg: #FCECE9;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: "Atkinson Hyperlegible Next", system-ui, -apple-system, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: "Bricolage Grotesque", system-ui, -apple-system, sans-serif;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background-color: #D2EBE5;
+  color: var(--ink-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* Subtle themed scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-canvas);
+}
+::-webkit-scrollbar-thumb {
+  background: #CFCBC0;
+  border-radius: 9999px;
+}
+
+@keyframes aeropure-compass-turn {
+  0%,
+  20% {
+    transform: rotate(0deg);
+  }
+  25%,
+  45% {
+    transform: rotate(90deg);
+  }
+  50%,
+  70% {
+    transform: rotate(180deg);
+  }
+  75%,
+  95% {
+    transform: rotate(270deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-compass-turn {
+  animation: aeropure-compass-turn 7s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  transform-origin: 90px 58px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-compass-turn {
+    animation: none;
+  }
+}

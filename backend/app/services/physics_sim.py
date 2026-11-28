@@ -58,7 +58,7 @@ def _short_circuit_factor(grid: list[list[str]], r: int, c: int, is_window_open:
         return 1.0, None
     for wr, wc in _find_cells(grid, CELL_WINDOW) + _find_cells(grid, CELL_DOOR):
         if abs(wr - r) + abs(wc - c) <= 2:
-            return 0.65, "Purifier is within ~1m of an open window/door, causing clean-air short-circuiting."
+            return 0.65, "Your purifier is right next to an open window or door, so clean air escapes outside."
     return 1.0, None
 
 
@@ -174,7 +174,7 @@ def compute_room_heatmap(
     )
     _, sc_warn = _short_circuit_factor(working_grid, current_xy[0], current_xy[1], is_window_open)
     if not sc_warn and _clearance_score(working_grid, current_xy[0], current_xy[1]) < 0.7:
-        sc_warn = "Purifier is tucked in a corner or beside an obstacle, cutting airflow efficiency."
+        sc_warn = "Your purifier is tucked too close to a wall or furniture, blocking airflow into the room."
 
     # Search every valid FREE cell (step 1 across interior) for minimum mean Age of Air
     best_xy = current_xy
@@ -243,7 +243,7 @@ def simulate_24h_and_flush(
     Compares:
     1) Unsealed baseline (high infiltration P=0.78, ACH=0.85, no flush coordination)
     2) Sealed 24h without flush (P=0.30, ACH=0.22 -> low PM2.5, dangerous CO2 buildup)
-    3) AirSeal & Flush Plan (sealed + optimal 12-min flush window + 10-min post-flush purge)
+    3) Aeropure Plan (sealed + optimal 12-min flush window + 10-min post-flush purge)
     """
     if len(hourly_outdoor_pm25) < 24 or len(hourly_wind_kmh) < 24:
         raise ValueError("Need 24 hourly points for outdoor PM2.5 and wind speed.")

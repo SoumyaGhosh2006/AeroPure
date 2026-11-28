@@ -124,7 +124,7 @@ def send_fcm_push(tokens: list[str], title: str, body: str, alert_id: str) -> di
     for token in tokens:
         msg = messaging.Message(
             notification=messaging.Notification(title=title, body=body),
-            data={"alert_id": alert_id, "click_action": "AIRSEAL_ALARM"},
+            data={"alert_id": alert_id, "click_action": "AEROPURE_ALARM"},
             token=token,
             android=messaging.AndroidConfig(priority="high"),
         )

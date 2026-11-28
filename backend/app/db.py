@@ -94,6 +94,20 @@ class DatabaseStore:
             user = self._read_local().get("users", {}).get(uid, {})
             return dict(user.get(f"_{subcollection}", {}))
 
+    def delete_subdoc(self, uid: str, subcollection: str, doc_id: str) -> bool:
+        db = self._get_firestore()
+        if db is not None:
+            db.collection("users").document(uid).collection(subcollection).document(doc_id).delete()
+            return True
+        with self._lock:
+            store = self._read_local()
+            col = store.get("users", {}).get(uid, {}).get(f"_{subcollection}", {})
+            if doc_id in col:
+                del col[doc_id]
+                self._write_local(store)
+                return True
+            return False
+
     def list_all_user_ids(self) -> list[str]:
         db = self._get_firestore()
         if db is not None:

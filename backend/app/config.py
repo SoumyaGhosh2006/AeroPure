@@ -19,13 +19,12 @@ class Settings(BaseSettings):
 
     # App & CORS
     app_env: str = Field(default="development")
-    app_name: str = Field(default="AirSeal & Flush API")
+    app_name: str = Field(default="Aeropure API")
     cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173")
 
     # Firebase
     firebase_credentials_path: str = Field(default="")
     firebase_credentials_json: SecretStr = Field(default=SecretStr(""))
-    allow_dev_auth_bypass: bool = Field(default=True)
 
     # AI Router: Tier 1 Groq -> Tier 2 Gemini -> Tier 3 Ollama
     groq_api_key: SecretStr = Field(default=SecretStr(""))
@@ -34,14 +33,15 @@ class Settings(BaseSettings):
     groq_text_model: str = Field(default="openai/gpt-oss-20b")
 
     gemini_api_key: SecretStr = Field(default=SecretStr(""))
-    gemini_model: str = Field(default="gemini-2.5-flash")
+    gemini_model: str = Field(default="gemini-3.8-flash")
 
     ollama_base_url: str = Field(default="http://localhost:11434")
-    ollama_vision_model: str = Field(default="llama3.2-vision")
+    ollama_vision_model: str = Field(default="qwen3.5:4b")
     ollama_text_model: str = Field(default="qwen2.5:7b")
 
     ai_connect_timeout_sec: float = Field(default=3.0, ge=0.5, le=30.0)
     ai_read_timeout_sec: float = Field(default=25.0, ge=2.0, le=120.0)
+    ai_local_read_timeout_sec: float = Field(default=120.0, ge=5.0, le=300.0)
 
     # Configurable Rate Limiting
     rate_limit_auth_per_min: int = Field(default=10, ge=1, le=200)
@@ -69,11 +69,6 @@ class Settings(BaseSettings):
     @property
     def allowed_image_format_set(self) -> set[str]:
         return {f.strip().upper() for f in self.allowed_image_formats.split(",") if f.strip()}
-
-    @property
-    def is_dev_bypass_enabled(self) -> bool:
-        """Dev auth bypass is strictly disabled outside development environments."""
-        return self.app_env.lower() == "development" and self.allow_dev_auth_bypass
 
 
 @lru_cache(maxsize=1)

@@ -1,1 +1,1 @@
-"""AirSeal & Flush backend application package."""
+"""Aeropure backend application package."""

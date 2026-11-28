@@ -3,8 +3,10 @@
 All user and AI-extracted payloads are validated for type, bounds, and format before processing.
 """
 
+import math
 import re
 from typing import Literal
+from zoneinfo import ZoneInfo
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 CellType = Literal["FREE", "WALL", "WINDOW", "DOOR", "OBSTACLE", "HEAT", "PURIFIER"]
@@ -49,6 +51,39 @@ class HouseholdInput(BaseModel):
         if self.adults + self.kids + self.elderly < 1:
             raise ValueError("Household must include at least 1 occupant.")
         return self
+
+
+class LocationUpdateRequest(BaseModel):
+    """Live browser geolocation update payload."""
+
+    lat: float = Field(ge=-90.0, le=90.0)
+    lng: float = Field(ge=-180.0, le=180.0)
+    timezone: str | None = Field(default=None, max_length=64)
+
+    @field_validator("lat", "lng", mode="before")
+    @classmethod
+    def reject_bool_or_non_finite_coords(cls, v):
+        if isinstance(v, bool):
+            raise ValueError("Coordinate must be a number, not boolean.")
+        if isinstance(v, float) and not math.isfinite(v):
+            raise ValueError("Coordinate must be a finite number.")
+        return v
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_optional_timezone(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        if not v:
+            return None
+        if not _TIMEZONE_RE.match(v):
+            raise ValueError("Invalid IANA timezone format.")
+        try:
+            ZoneInfo(v)
+        except Exception as exc:
+            raise ValueError("Unknown IANA timezone.") from exc
+        return v
 
 
 class RoomDimensions(BaseModel):

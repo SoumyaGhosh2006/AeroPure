@@ -105,7 +105,7 @@ async def trigger_test_push(request: Request, user: AuthenticatedUser = Depends(
     tokens = [t.get("token") for t in user_doc.get("fcm_tokens", []) if t.get("token")]
     result = send_fcm_push(
         tokens=tokens,
-        title="AirSeal & Flush Test Alarm",
+        title="Aeropure Test Alarm",
         body="Notifications are active! You'll get timed Flush & TadkaGuard reminders here.",
         alert_id="test_alarm",
     )

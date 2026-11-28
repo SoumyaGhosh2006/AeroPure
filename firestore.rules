@@ -1,0 +1,154 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {uid}
+// Fields:
+//   - location: map (optional, max 20 keys) - user location metadata
+//   - household: map (optional, max 20 keys) - household profile
+//   - fcm_tokens: list (optional, max 20 items) - Firebase Cloud Messaging tokens
+//   - notification_prefs: map (optional, max 20 keys) - notification preferences
+//   - impact_totals: map (optional, max 20 keys) - cumulative impact metrics
+//
+// Subcollection: users/{uid}/rooms
+// Document ID: {roomId}
+// Fields:
+//   - name: string (optional, 1..100 chars) - room name
+//   - room_type: string (optional, max 50 chars) - room category
+//   - heatmap: list or map (optional, max 500 entries) - 2D heatmap data
+//
+// Subcollection: users/{uid}/daily_plans
+// Document ID: {dateId}
+// Fields:
+//   - date: string (optional, max 32 chars) - plan date identifier
+//   - actions: list (optional, max 10 items) - daily 3-action plan items
+//   - completed_count: int (optional, 0..10) - completed actions count
+//
+// Subcollection: users/{uid}/scheduled_alerts
+// Document ID: {alertId}
+// Fields:
+//   - title: string (optional, 1..150 chars) - alert title
+//   - body: string (optional, max 500 chars) - alert message
+//   - enabled: bool (optional) - whether alert is active
+//   - status: string (optional, max 32 chars) - alert delivery status
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidMatchesAuth(data) {
+      return !('uid' in data) || (data.uid is string && data.uid == request.auth.uid);
+    }
+
+    function isValidOptionalMap(data, field, maxKeys) {
+      return !(field in data) || (data[field] is map && data[field].keys().size() <= maxKeys);
+    }
+
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) || (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || (
+        data[field] is string &&
+        data[field].size() >= minLen &&
+        data[field].size() <= maxLen
+      );
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return data.keys().size() <= 30 &&
+        uidMatchesAuth(data) &&
+        isValidOptionalMap(data, 'location', 20) &&
+        isValidOptionalMap(data, 'household', 20) &&
+        isValidOptionalList(data, 'fcm_tokens', 20) &&
+        isValidOptionalMap(data, 'notification_prefs', 20) &&
+        isValidOptionalMap(data, 'impact_totals', 20);
+    }
+
+    function isValidRoom(data) {
+      return data.keys().size() <= 30 &&
+        uidMatchesAuth(data) &&
+        isValidOptionalString(data, 'name', 1, 100) &&
+        isValidOptionalString(data, 'room_type', 1, 50) &&
+        (!('heatmap' in data) ||
+          (data.heatmap is list && data.heatmap.size() <= 500) ||
+          (data.heatmap is map && data.heatmap.keys().size() <= 500));
+    }
+
+    function isValidDailyPlan(data) {
+      return data.keys().size() <= 30 &&
+        uidMatchesAuth(data) &&
+        isValidOptionalString(data, 'date', 1, 32) &&
+        isValidOptionalList(data, 'actions', 10) &&
+        (!('completed_count' in data) ||
+          (data.completed_count is int && data.completed_count >= 0 && data.completed_count <= 10));
+    }
+
+    function isValidScheduledAlert(data) {
+      return data.keys().size() <= 30 &&
+        uidMatchesAuth(data) &&
+        isValidOptionalString(data, 'title', 1, 150) &&
+        isValidOptionalString(data, 'body', 0, 500) &&
+        (!('enabled' in data) || data.enabled is bool) &&
+        isValidOptionalString(data, 'status', 1, 32);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidUser(request.resource.data);
+      allow update: if isOwner(uid) && isValidUser(request.resource.data);
+      allow delete: if isOwner(uid);
+
+      match /rooms/{roomId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidRoom(request.resource.data);
+        allow update: if isOwner(uid) && isValidRoom(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+
+      match /daily_plans/{dateId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidDailyPlan(request.resource.data);
+        allow update: if isOwner(uid) && isValidDailyPlan(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+
+      match /scheduled_alerts/{alertId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidScheduledAlert(request.resource.data);
+        allow update: if isOwner(uid) && isValidScheduledAlert(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

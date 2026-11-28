@@ -28,11 +28,12 @@ async def generate_cooking_prep(
     prompt = (
         f"Family is cooking '{req.dish_name}' ({req.cooking_style} on {req.stove_type} stove, "
         f"{req.duration_min} mins, exhaust={req.has_exhaust_chimney}, door_open={req.kitchen_door_open}).\n"
-        f"Physics model predicts kitchen peak {sim['peak_kitchen_pm25_baseline']} ug/m3 and bedroom peak "
-        f"{sim['peak_bedroom_pm25_baseline']} ug/m3 without containment, dropping to "
-        f"{sim['peak_bedroom_pm25_guarded']} ug/m3 ({sim['bedroom_exposure_reduction_pct']}% drop) with protocol.\n"
-        "Provide 3 concrete containment steps (mentioning door closing, exhaust pre-run, purifier speed) "
-        "and 1 realistic low-emission/low-smoke cooking swap."
+        f"Math model predicts kitchen peak {sim['peak_kitchen_pm25_baseline']} and bedroom peak "
+        f"{sim['peak_bedroom_pm25_baseline']} without closing doors, dropping to "
+        f"{sim['peak_bedroom_pm25_guarded']} ({sim['bedroom_exposure_reduction_pct']}% drop) with simple steps.\n"
+        "Use everyday spoken English like talking to a family member (avoid technical words like 'VOCs', 'NO2', 'aerosolized', or 'containment'). "
+        "Provide 3 simple steps (closing bedroom doors, turning on exhaust early, purifier speed) "
+        "and 1 easy low-smoke cooking swap."
     )
 
     provider = "physics-fallback"
@@ -76,12 +77,12 @@ async def answer_copilot(
     """Answer user What-If IAQ questions grounded strictly in their room & live AQI."""
     prompt = (
         f"User question: {question}\n"
-        f"Live outdoor PM2.5: {aqi_summary.get('current_pm25')} ug/m3 (NAQI ~{aqi_summary.get('realtime_naqi')}), "
+        f"Outside air: AQI/NAQI ~{aqi_summary.get('realtime_naqi')}, "
         f"wind: {aqi_summary.get('current_wind_kmh')} km/h, note: {aqi_summary.get('calibration_note')}\n"
         f"Household: {household}\n"
-        f"Room audit: {room_summary or 'No room scanned yet.'}\n"
-        "Give a direct, practical, family-safe answer referencing their actual room & numbers, "
-        "plus one immediate action they can take right now."
+        f"Room details: {room_summary or 'No room scanned yet.'}\n"
+        "Answer in warm, simple everyday spoken English (2-3 short sentences). Never use technical jargon like 'VOC', 'infiltration', 'stagnant', or 'dispersion'. "
+        "Give one clear action they can do right now."
     )
 
     try:

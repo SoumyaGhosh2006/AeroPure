@@ -48,7 +48,7 @@ def test_2d_heatmap_flags_short_circuit_near_open_window():
         override_purifier_xy=(1, 8),  # Directly adjacent to top WINDOW row (0, 6..12)
     )
     assert res.short_circuit_warning is not None
-    assert "short-circuiting" in res.short_circuit_warning.lower()
+    assert "escapes outside" in res.short_circuit_warning.lower()
 
 
 def test_coupled_mass_balance_finds_flush_window_and_reduces_co2_and_pm25():

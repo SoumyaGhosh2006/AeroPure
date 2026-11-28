@@ -1,7 +1,6 @@
 """Firebase Authentication initialization and FastAPI dependency verification.
 
-Never trusts client-supplied uid; derives user identity solely from verified Firebase ID tokens
-(or explicit local dev bypass when APP_ENV=development and Firebase is not configured).
+Never trusts client-supplied uid; derives user identity solely from verified Firebase ID tokens.
 """
 
 from dataclasses import dataclass
@@ -9,7 +8,8 @@ import json
 import logging
 from pathlib import Path
 
-from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import firebase_admin
 from firebase_admin import auth as fb_auth
 from firebase_admin import credentials
@@ -20,13 +20,13 @@ from app.security import get_client_ip, rate_limiter
 logger = logging.getLogger(__name__)
 
 _firebase_initialized = False
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 @dataclass(frozen=True)
 class AuthenticatedUser:
     uid: str
     email: str | None = None
-    is_dev_bypass: bool = False
 
 
 def init_firebase(settings: Settings | None = None) -> bool:
@@ -58,51 +58,61 @@ def init_firebase(settings: Settings | None = None) -> bool:
 
 async def get_current_user(
     request: Request,
-    authorization: str | None = Header(default=None),
-    x_dev_user: str | None = Header(default=None),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     settings: Settings = Depends(get_settings),
 ) -> AuthenticatedUser:
     """Verify Firebase Bearer token and enforce auth rate limits with exponential backoff."""
     ip = get_client_ip(request)
+    rate_limiter.check_auth_backoff(ip=ip)
+
+    if (
+        credentials is None
+        or credentials.scheme.lower() != "bearer"
+        or not credentials.credentials.strip()
+    ):
+        rate_limiter.record_auth_failure(ip)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     fb_active = init_firebase(settings)
+    if not fb_active:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication service unavailable.",
+        )
 
-    # Enforce active exponential backoff if prior auth failures occurred; allow verified requests under user/ai tiers
-    account_hint = x_dev_user.strip()[:64] if x_dev_user else None
-    rate_limiter.check_auth_backoff(ip=ip, account_id=account_hint)
-
-    if authorization and authorization.lower().startswith("bearer "):
-        token = authorization[7:].strip()
-        if not token:
-            rate_limiter.record_auth_failure(ip, account_hint)
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authorization header.")
-
-        if not fb_active:
-            if settings.is_dev_bypass_enabled:
-                rate_limiter.reset_auth_failures(ip, account_hint)
-                return AuthenticatedUser(uid=x_dev_user or "demo-user", is_dev_bypass=True)
-            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Authentication service unavailable.")
-
-        try:
-            decoded = fb_auth.verify_id_token(token, check_revoked=True)
-            uid = str(decoded["uid"])
-            rate_limiter.reset_auth_failures(ip, uid)
-            return AuthenticatedUser(uid=uid, email=decoded.get("email"), is_dev_bypass=False)
-        except Exception:
-            rate_limiter.record_auth_failure(ip, account_hint)
-            logger.warning("Firebase ID token verification failed from IP %s", ip)
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Authentication failed. Please sign in again.",
-            )
-
-    # Local dev bypass ONLY when explicitly enabled in development and Firebase is unconfigured
-    if settings.is_dev_bypass_enabled and not fb_active:
-        uid = (x_dev_user or "demo-user").strip()
-        if not uid or len(uid) > 64 or not uid.replace("-", "").replace("_", "").isalnum():
-            rate_limiter.record_auth_failure(ip, account_hint)
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid dev user identifier.")
+    token = credentials.credentials.strip()
+    try:
+        decoded = fb_auth.verify_id_token(token, check_revoked=True)
+        uid = str(decoded.get("uid") or "").strip()
+        if not uid:
+            raise ValueError("Missing uid in decoded Firebase token.")
         rate_limiter.reset_auth_failures(ip, uid)
-        return AuthenticatedUser(uid=uid, is_dev_bypass=True)
-
-    rate_limiter.record_auth_failure(ip, account_hint)
-    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+        return AuthenticatedUser(uid=uid, email=decoded.get("email"))
+    except (
+        fb_auth.InvalidIdTokenError,
+        fb_auth.ExpiredIdTokenError,
+        fb_auth.RevokedIdTokenError,
+        fb_auth.UserDisabledError,
+        fb_auth.CertificateFetchError,
+        ValueError,
+        KeyError,
+    ):
+        rate_limiter.record_auth_failure(ip)
+        logger.warning("Firebase ID token verification failed from IP %s", ip)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication failed. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    except Exception:
+        rate_limiter.record_auth_failure(ip)
+        logger.warning("Unexpected Firebase ID token verification error from IP %s", ip)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication failed. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )

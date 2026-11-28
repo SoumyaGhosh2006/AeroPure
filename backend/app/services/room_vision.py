@@ -141,18 +141,38 @@ async def inspect_room_photos(
     room_name: str,
     purifier_model: str,
 ) -> tuple[VisionRoomExtraction, str]:
-    """Analyze sanitized room photos into geometric primitives and rasterize to a 20x20 grid."""
+    """Analyze 1-4 directional room photos into geometric primitives and rasterize to a 20x20 grid."""
+    if len(images) >= 3:
+        orientation_guide = (
+            f"The user took {len(images)} wide-angle (0.6x) photos facing the walls in compass order:\n"
+            "- Photo 1 = North wall (y_pct=0, top of map)\n"
+            "- Photo 2 = East wall (x_pct=100, right of map)\n"
+            "- Photo 3 = South wall (y_pct=100, bottom of map)\n"
+            "- Photo 4 (if present) = West wall (x_pct=0, left of map)\n"
+            "Place every window, door, and nearby piece of furniture on its exact matching wall.\n"
+        )
+    elif len(images) == 2:
+        orientation_guide = (
+            "Photo 1 faces the North wall (top, y_pct=0; left=west, right=east). Photo 2 shows the adjacent East wall (x_pct=100).\n"
+        )
+    else:
+        orientation_guide = (
+            "Map the camera view into a top-down 2D floorplan using percentage coordinates (x_pct: 0=west/left..100=east/right, y_pct: 0=north/far-wall..100=south/camera-side).\n"
+        )
+
     prompt = (
-        f"Inspect these photos of '{room_name}' (household purifier: '{purifier_model}').\n"
-        "Map the camera view into a top-down 2D floorplan using percentage coordinates (x_pct: 0=west/left..100=east/right, y_pct: 0=north/far-wall..100=south/camera-side).\n"
+        f"Inspect these {len(images)} wide-angle photo(s) of '{room_name}' (household purifier: '{purifier_model}').\n"
+        "Use simple, everyday spoken English in all descriptions, issue notes, and fix steps (avoid technical jargon like 'infiltration', 'VOC', 'stagnant zone', or 'aerosolized').\n"
+        + orientation_guide
+        + "Use percentage coordinates for the top-down 2D floorplan (x_pct: 0=west..100=east, y_pct: 0=north..100=south).\n"
         "You MUST populate every required field:\n"
         "1. `dimensions_m`: estimated `length_m`, `width_m`, `height_m`.\n"
         "2. `openings` (REQUIRED, >=1): every visible window, balcony sliding door, or room door on `north`, `south`, `east`, or `west` wall with `start_pct` and `end_pct`.\n"
         "3. `obstacles` (REQUIRED, >=1): every visible bed, wardrobe, sofa, table, or thick curtain (`label`, `x_pct`, `y_pct`, `w_pct`, `h_pct`).\n"
         "4. `heat_sources`: heaters or stoves (`x_pct`, `y_pct`) if present, else [].\n"
         "5. `purifier_xy_pct`: exact `(x_pct, y_pct)` if an air purifier is visible (`purifier_detected=true`).\n"
-        "6. `leaks` (REQUIRED, >=1): concrete infiltration leaks (e.g. `sliding_door_gap`, `window_frame_gap`, `door_undercut`) with severity and ₹0–₹300 DIY fixes.\n"
-        "7. `purifier_issue` & `summary`: concise airflow assessment."
+        "6. `leaks` (REQUIRED, >=1): concrete air leaks or gaps (e.g. `sliding_door_gap`, `window_frame_gap`, `door_undercut`) with severity and ₹0–₹300 DIY fixes in plain words.\n"
+        "7. `purifier_issue` & `summary`: concise airflow summary in simple, everyday words."
     )
     try:
         geom, provider = await llm_router.generate_structured(

@@ -124,6 +124,101 @@ async def fetch_hourly_aqi_and_weather(
     )
 
 
+def _fmt_hour(h: int) -> str:
+    h = h % 24
+    suffix = "AM" if h < 12 else "PM"
+    disp = h % 12 or 12
+    return f"{disp}:00 {suffix}"
+
+
+async def fetch_room_environment_insights(
+    lat: float,
+    lng: float,
+    timezone: str = "Asia/Kolkata",
+    grid: list[list[str]] | None = None,
+) -> dict[str, Any]:
+    """Use the last 14 days of hourly air quality at the user's coordinates to build practical daily room advice."""
+    timeout = httpx.Timeout(connect=3.0, read=10.0, write=5.0, pool=5.0)
+    aq_params = {
+        "latitude": lat,
+        "longitude": lng,
+        "hourly": "pm2_5",
+        "timezone": timezone,
+        "past_days": 14,
+        "forecast_days": 1,
+    }
+    hourly_avgs = [110.0] * 24
+    data_source = "14-day coordinate estimate"
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.get(_AQ_URL, params=aq_params)
+        resp.raise_for_status()
+        pm25_list = resp.json().get("hourly", {}).get("pm2_5", [])
+        if len(pm25_list) >= 48:
+            buckets: list[list[float]] = [[] for _ in range(24)]
+            for idx, val in enumerate(pm25_list):
+                if val is not None:
+                    buckets[idx % 24].append(float(val))
+            hourly_avgs = [
+                round(sum(b) / len(b), 1) if b else 110.0
+                for b in buckets
+            ]
+            data_source = "Last 14 days at your coordinates"
+    except Exception:
+        logger.warning("14-day Open-Meteo history fetch failed; using fallback hourly profile.")
+
+    # Find best 3-hour window (lowest 14-day avg PM2.5) and worst 4-hour window (highest avg PM2.5)
+    best_start = min(range(8, 18), key=lambda h: sum(hourly_avgs[(h + k) % 24] for k in range(3)))
+    worst_start = max(range(24), key=lambda h: sum(hourly_avgs[(h + k) % 24] for k in range(4)))
+
+    best_naqi = pm25_to_indian_naqi(sum(hourly_avgs[(best_start + k) % 24] for k in range(3)) / 3.0)
+    worst_naqi = pm25_to_indian_naqi(sum(hourly_avgs[(worst_start + k) % 24] for k in range(4)) / 4.0)
+
+    open_window = f"{_fmt_hour(best_start)} – {_fmt_hour(best_start + 3)}"
+    close_window = f"{_fmt_hour(worst_start)} – {_fmt_hour(worst_start + 4)}"
+
+    # Check room geometry for natural cross-ventilation (windows/doors on >=2 distinct walls)
+    walls_with_openings = set()
+    if grid and len(grid) == 20:
+        for i in range(20):
+            if grid[0][i] in ("WINDOW", "DOOR"):
+                walls_with_openings.add("North")
+            if grid[19][i] in ("WINDOW", "DOOR"):
+                walls_with_openings.add("South")
+            if grid[i][0] in ("WINDOW", "DOOR"):
+                walls_with_openings.add("West")
+            if grid[i][19] in ("WINDOW", "DOOR"):
+                walls_with_openings.add("East")
+
+    if len(walls_with_openings) >= 2:
+        airflow_tip = (
+            f"Open openings on {' & '.join(sorted(walls_with_openings)[:2])} walls together during {open_window} "
+            "for 10–15 minutes to push trapped stale air out naturally (no purifier needed)."
+        )
+    else:
+        airflow_tip = (
+            f"This room only has openings on one side. Angle a regular table or ceiling fan toward the window during {open_window} "
+            "to clear out still corners without needing an air purifier."
+        )
+
+    tips = [
+        f"Keep windows closed during {close_window} (14-day peak ~{worst_naqi} NAQI at your location).",
+        f"Best fresh-air window: open up between {open_window} (14-day cleanest ~{best_naqi} NAQI).",
+        airflow_tip,
+        "Wet-mop floors instead of dry sweeping in the morning so settled dust does not float back up.",
+    ]
+
+    return {
+        "source": data_source,
+        "best_open_window": open_window,
+        "best_open_naqi": best_naqi,
+        "close_window": close_window,
+        "close_naqi": worst_naqi,
+        "tips": tips,
+    }
+
+
 def _build_calibrated_payload(
     pm25_24: list[float],
     wind_24: list[float],
@@ -144,16 +239,16 @@ def _build_calibrated_payload(
 
     if naqi_realtime > 500:
         cal_note = (
-            f"Real-time exposure is ~{naqi_realtime} NAQI (exceeds standard 500 cap; "
-            f"24h rolling average shows ~{min(500, naqi_rolling)})."
+            f"Right now outside air is ~{naqi_realtime} NAQI (worse than the 500 cap shown on most apps, "
+            f"which average over 24 hours and show ~{min(500, naqi_rolling)})."
         )
     elif inversion_risk:
         cal_note = (
-            f"Low wind ({current_wind:.1f} km/h) & cool air ({current_temp:.1f}°C) indicate a winter inversion "
-            "trapping street-level PM2.5; real exposure may exceed lagged station averages."
+            f"Calm wind ({current_wind:.1f} km/h) and cool air ({current_temp:.1f}°C) are trapping smoke near the ground; "
+            "street air may feel worse than standard app averages."
         )
     else:
-        cal_note = "Dispersion wind is moderate; afternoon mixing creates a safer ventilation window."
+        cal_note = "A light breeze is helping clear the air; afternoon gives a safer window to air out your home."
 
     return {
         "source": source,
