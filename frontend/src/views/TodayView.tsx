@@ -156,9 +156,16 @@ export function TodayView({ onOpenSettings }: TodayViewProps) {
       {routine.checkpoint && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCE7E4] bg-[#FFFFFF] px-3.5 py-2.5 text-[13px]">
           <div className="flex items-center gap-2 text-[#17221E]">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#1C7C54]" aria-hidden="true" />
+            <span
+              className={`h-2.5 w-2.5 rounded-full ${
+                aqi.source === "open-meteo-live" ? "bg-[#1C7C54]" : "bg-[#C76713]"
+              }`}
+              aria-hidden="true"
+            />
             <span className="font-semibold text-[#0F5C6E]">{routine.checkpoint.label}</span>
-            <span className="text-[#4C5953]">· Checked {routine.checkpoint.checked_at_time}</span>
+            <span className="text-[#4C5953]">
+              · {aqi.source === "open-meteo-live" ? "Live" : "Offline Estimate"} · {routine.checkpoint.checked_at_time}
+            </span>
           </div>
           <button
             type="button"

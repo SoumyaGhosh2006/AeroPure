@@ -84,3 +84,10 @@ cd frontend && npm test -- --run && npm run build
 1. **Backend on Render:** Use [render.yaml](render.yaml) (Blueprint) or create a Web Service with `Root Directory: backend`, `Build: pip install -r requirements.txt`, `Start: uvicorn app.main:app --host 0.0.0.0 --port $PORT`. Set `CORS_ORIGINS`, `FIREBASE_CREDENTIALS_JSON`, `GROQ_API_KEY`, and `GEMINI_API_KEY`.
 2. **Frontend on Vercel:** Set `Root Directory: frontend`, `Build: npm run build`, `Output: dist`, and set `VITE_API_BASE_URL` to your Render URL plus your `VITE_FIREBASE_*` keys.
 3. **Firebase Console:** Add your `*.vercel.app` domain under **Authentication → Settings → Authorized domains** and deploy [firestore.rules](firestore.rules).
+
+---
+
+## Live Reliability & Transparency
+
+- **Open-Meteo Caching & Retry:** Hourly Open-Meteo responses are cached per coordinate grid cell for 15 minutes with automatic retry so cloud deployments stay fast and avoid upstream rate limits.
+- **Honest Status Badge:** The **Today** tab explicitly shows **`Live`** (green dot) when reading real-time Open-Meteo data vs. **`Offline Estimate`** (amber dot) if upstream weather/AQI is unreachable.

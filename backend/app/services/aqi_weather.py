@@ -3,7 +3,7 @@
 Fetches hourly PM2.5, PM10, NO2, wind speed, temperature, and humidity without API keys.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 import asyncio
 import logging
 from typing import Any
@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 _AQ_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 _WX_URL = "https://api.open-meteo.com/v1/forecast"
+_AQ_CACHE: dict[tuple[float, float, int], tuple[datetime, dict[str, Any]]] = {}
 
 
 def pm25_to_indian_naqi(pm25: float) -> int:
@@ -40,8 +41,14 @@ async def fetch_hourly_aqi_and_weather(
     lng: float,
     timezone: str = "Asia/Kolkata",
 ) -> dict[str, Any]:
-    """Fetch 24h hourly PM2.5 and weather forecasts from Open-Meteo with resilient fallback."""
-    timeout = httpx.Timeout(connect=3.0, read=10.0, write=5.0, pool=5.0)
+    """Fetch 24h hourly PM2.5 and weather forecasts from Open-Meteo with short cache & retry."""
+    now_local = datetime.now(ZoneInfo(timezone))
+    cache_key = (round(lat, 2), round(lng, 2), now_local.hour)
+    cached = _AQ_CACHE.get(cache_key)
+    if cached and (now_local - cached[0]) < timedelta(minutes=15):
+        return cached[1]
+
+    timeout = httpx.Timeout(connect=5.0, read=15.0, write=5.0, pool=5.0)
     aq_params = {
         "latitude": lat,
         "longitude": lng,
@@ -56,50 +63,55 @@ async def fetch_hourly_aqi_and_weather(
         "timezone": timezone,
         "forecast_days": 2,
     }
+    headers = {"User-Agent": "Aeropure/1.0"}
 
-    try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            aq_resp, wx_resp = await asyncio.gather(
-                client.get(_AQ_URL, params=aq_params),
-                client.get(_WX_URL, params=wx_params),
-            )
+    for attempt in range(2):
+        try:
+            async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+                aq_resp, wx_resp = await asyncio.gather(
+                    client.get(_AQ_URL, params=aq_params),
+                    client.get(_WX_URL, params=wx_params),
+                )
 
-        aq_resp.raise_for_status()
-        wx_resp.raise_for_status()
-        aq_data = aq_resp.json().get("hourly", {})
-        wx_data = wx_resp.json().get("hourly", {})
+            aq_resp.raise_for_status()
+            wx_resp.raise_for_status()
+            aq_data = aq_resp.json().get("hourly", {})
+            wx_data = wx_resp.json().get("hourly", {})
 
-        pm25_all = [float(x or 0.0) for x in aq_data.get("pm2_5", [])]
-        pm10_all = [float(x or 0.0) for x in aq_data.get("pm10", [])]
-        wind_all = [float(x or 5.0) for x in wx_data.get("wind_speed_10m", [])]
-        temp_all = [float(x or 15.0) for x in wx_data.get("temperature_2m", [])]
-        hum_all = [float(x or 60.0) for x in wx_data.get("relative_humidity_2m", [])]
-        times = aq_data.get("time", [])
+            pm25_all = [float(x or 0.0) for x in aq_data.get("pm2_5", [])]
+            pm10_all = [float(x or 0.0) for x in aq_data.get("pm10", [])]
+            wind_all = [float(x or 5.0) for x in wx_data.get("wind_speed_10m", [])]
+            temp_all = [float(x or 15.0) for x in wx_data.get("temperature_2m", [])]
+            hum_all = [float(x or 60.0) for x in wx_data.get("relative_humidity_2m", [])]
+            times = aq_data.get("time", [])
 
-        if len(pm25_all) >= 24 and len(wind_all) >= 24:
-            # Slice 24 hours starting from today's 00:00
-            pm25_24 = pm25_all[:24]
-            wind_24 = wind_all[:24]
-            now_hour = datetime.now(ZoneInfo(timezone)).hour
-            cur_pm25 = pm25_24[now_hour]
-            cur_wind = wind_24[now_hour]
-            cur_temp = temp_all[now_hour] if len(temp_all) > now_hour else 14.0
-            cur_hum = hum_all[now_hour] if len(hum_all) > now_hour else 65.0
-            cur_pm10 = pm10_all[now_hour] if len(pm10_all) > now_hour else cur_pm25 * 1.6
+            if len(pm25_all) >= 24 and len(wind_all) >= 24:
+                pm25_24 = pm25_all[:24]
+                wind_24 = wind_all[:24]
+                now_hour = now_local.hour
+                cur_pm25 = pm25_24[now_hour]
+                cur_wind = wind_24[now_hour]
+                cur_temp = temp_all[now_hour] if len(temp_all) > now_hour else 14.0
+                cur_hum = hum_all[now_hour] if len(hum_all) > now_hour else 65.0
+                cur_pm10 = pm10_all[now_hour] if len(pm10_all) > now_hour else cur_pm25 * 1.6
 
-            return _build_calibrated_payload(
-                pm25_24=pm25_24,
-                wind_24=wind_24,
-                current_pm25=cur_pm25,
-                current_pm10=cur_pm10,
-                current_wind=cur_wind,
-                current_temp=cur_temp,
-                current_hum=cur_hum,
-                times=times[:24],
-                source="open-meteo-live",
-            )
-    except Exception:
-        logger.warning("Open-Meteo live fetch failed for (%s, %s); using winter smog fallback curve.", lat, lng)
+                payload = _build_calibrated_payload(
+                    pm25_24=pm25_24,
+                    wind_24=wind_24,
+                    current_pm25=cur_pm25,
+                    current_pm10=cur_pm10,
+                    current_wind=cur_wind,
+                    current_temp=cur_temp,
+                    current_hum=cur_hum,
+                    times=times[:24],
+                    source="open-meteo-live",
+                )
+                _AQ_CACHE[cache_key] = (now_local, payload)
+                return payload
+        except Exception as exc:
+            logger.warning("Open-Meteo live fetch attempt %s failed (%s) for (%s, %s).", attempt + 1, type(exc).__name__, lat, lng)
+            if attempt == 0:
+                await asyncio.sleep(0.8)
 
     # Deterministic severe winter smog profile fallback (keeps local tests and offline demos working)
     fallback_pm25 = [
