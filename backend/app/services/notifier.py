@@ -154,6 +154,28 @@ async def poll_and_dispatch_due_alerts() -> None:
         if _in_quiet_hours(now.strftime("%H:%M"), prefs.get("quiet_start", "23:00"), prefs.get("quiet_end", "06:30")):
             continue
 
+        # 4-checkpoint background recalibration (07:30, 14:15, 17:30, 21:30) using free Open-Meteo data
+        loc = user_doc.get("location") or {}
+        if loc.get("lat") is not None and loc.get("lng") is not None:
+            from app.routers.routine import active_checkpoint, compute_user_routine
+
+            cp_id, cp_label = active_checkpoint(now)
+            cp_key = f"{now.strftime('%Y-%m-%d')}:{cp_id}"
+            if user_doc.get("last_checkpoint_key") != cp_key:
+                try:
+                    plan = await compute_user_routine(uid, user_doc)
+                    cp_info = plan.get("checkpoint", {})
+                    cur_naqi = int(plan["aqi_summary"]["realtime_naqi"])
+                    if cp_info.get("sudden_change") or cur_naqi >= 200:
+                        send_fcm_push(
+                            tokens,
+                            f"Air Check ({cur_naqi} NAQI)",
+                            f"{cp_label}: Today's actions updated for current outdoor air.",
+                            cp_key,
+                        )
+                except Exception:
+                    logger.warning("Checkpoint recalibration failed for user %s.", uid)
+
         alerts = db_store.list_subdocs(uid, "scheduled_alerts")
         for aid, alert in alerts.items():
             if alert.get("status") != "pending":

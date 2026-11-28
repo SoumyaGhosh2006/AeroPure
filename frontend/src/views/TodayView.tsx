@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, Info, SlidersHorizontal, Sun } from "lucide-react";
+import { ChevronDown, Info, RefreshCw, SlidersHorizontal, Sun } from "lucide-react";
 import { api } from "../services/api";
 import { DualCurveChart } from "../components/DualCurveChart";
 import { AeropureLoader } from "../components/ui/AeropureLoader";
@@ -62,7 +62,16 @@ export function TodayView({ onOpenSettings }: TodayViewProps) {
   };
 
   if (loading) {
-    return <AeropureLoader />;
+    return (
+      <AeropureLoader
+        intervalMs={1800}
+        messages={[
+          "Fetching live air quality for your area...",
+          "Checking wind and outdoor conditions...",
+          "Updating your 4-checkpoint plan...",
+        ]}
+      />
+    );
   }
 
   if (!routine) {
@@ -143,9 +152,34 @@ export function TodayView({ onOpenSettings }: TodayViewProps) {
         <p className="mt-3 text-[15px] text-[#17221E]">{aqi.calibration_note}</p>
       </section>
 
-      {/* Today's 3 Timed Actions */}
+      {/* Live Checkpoint Status Strip */}
+      {routine.checkpoint && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCE7E4] bg-[#FFFFFF] px-3.5 py-2.5 text-[13px]">
+          <div className="flex items-center gap-2 text-[#17221E]">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#1C7C54]" aria-hidden="true" />
+            <span className="font-semibold text-[#0F5C6E]">{routine.checkpoint.label}</span>
+            <span className="text-[#4C5953]">· Checked {routine.checkpoint.checked_at_time}</span>
+          </div>
+          <button
+            type="button"
+            onClick={load}
+            className="inline-flex items-center gap-1 font-semibold text-[#0F5C6E] hover:underline cursor-pointer"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Refresh
+          </button>
+        </div>
+      )}
+
+      {routine.checkpoint?.sudden_change && (
+        <div className="rounded-2xl border border-[#F0C4BC] bg-[#FCECE9] px-4 py-2.5 text-[13.5px] font-medium text-[#8F2A1B]">
+          Outdoor air changed sharply ({routine.checkpoint.naqi_delta > 0 ? "+" : ""}{routine.checkpoint.naqi_delta} NAQI). Actions updated automatically.
+        </div>
+      )}
+
+      {/* Dynamic Checkpoint Actions */}
       <section className="space-y-3">
-        <h2 className="font-display text-xl font-semibold text-[#17221E]">Today&apos;s 3 Timed Actions</h2>
+        <h2 className="font-display text-xl font-semibold text-[#17221E]">Actions Right Now</h2>
         {routine.actions.map((act: any) => {
           const matchedAlert = alerts.find((a) => a.type === act.id || a.alert_id.includes(act.id));
           const isDone = doneActions[act.id] ?? matchedAlert?.status === "acked";

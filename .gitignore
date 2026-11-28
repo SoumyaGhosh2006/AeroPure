@@ -4,6 +4,7 @@
 .impeccable/
 docs/
 secrets/
+tools/
 
 # === Environment & Secrets (NEVER COMMIT) ===
 .env
@@ -47,6 +48,7 @@ frontend/dist/
 frontend/.vite/
 frontend/dev-dist/
 frontend/android/
+*.tsbuildinfo
 *.apk
 *.aab
 npm-debug.log*

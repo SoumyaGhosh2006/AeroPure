@@ -250,20 +250,6 @@ export function App() {
             </button>
             <button
               type="button"
-              onClick={async () => {
-                try {
-                  await api.testPush();
-                  setPushMsg("Test alarm dispatched!");
-                } catch (err) {
-                  setPushMsg(err instanceof Error ? err.message : "Could not dispatch test alarm.");
-                }
-              }}
-              className="w-full min-h-12 rounded-xl border border-[#E4E1D8] bg-[#F6F5F0] px-4 py-3 text-[15px] font-semibold text-[#17221E] cursor-pointer"
-            >
-              Send Test Alarm
-            </button>
-            <button
-              type="button"
               onClick={() => {
                 setSettingsOpen(false);
                 setConfigured(false);
