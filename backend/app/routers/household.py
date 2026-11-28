@@ -62,10 +62,11 @@ async def reverse_geocode(
     lng: float = Query(ge=-180.0, le=180.0),
     user: AuthenticatedUser = Depends(get_current_user),
 ):
-    """Resolve GPS coordinates to a readable neighborhood/city name using OpenStreetMap Nominatim."""
+    """Resolve GPS coordinates to a readable neighborhood/city name (Nominatim -> BigDataCloud)."""
     rate_limiter.check_rate_limit("user", ip=get_client_ip(request), account_id=user.uid)
+    timeout = httpx.Timeout(connect=2.5, read=5.0)
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(connect=2.5, read=5.0)) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.get(
                 "https://nominatim.openstreetmap.org/reverse",
                 params={"lat": lat, "lon": lng, "format": "jsonv2", "zoom": 14},
@@ -82,9 +83,24 @@ async def reverse_geocode(
             label = ", ".join(dict.fromkeys(p for p in parts if p))
             if not label:
                 label = data.get("display_name", "").split(",")[0].strip()
-            return {"place_name": label or "Your current area"}
+            if label:
+                return {"place_name": label}
     except Exception:
-        return {"place_name": "Your current area"}
+        pass
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            bdc = await client.get(
+                "https://api.bigdatacloud.net/data/reverse-geocode-client",
+                params={"latitude": lat, "longitude": lng, "localityLanguage": "en"},
+            )
+            bdc.raise_for_status()
+            d = bdc.json()
+            parts = [d.get("locality") or d.get("city"), d.get("principalSubdivision")]
+            label = ", ".join(dict.fromkeys(p for p in parts if p))
+            return {"place_name": label}
+    except Exception:
+        return {"place_name": ""}
 
 
 @router.post("")

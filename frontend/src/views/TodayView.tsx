@@ -64,6 +64,22 @@ export function TodayView({ onOpenSettings }: TodayViewProps) {
           // Keep backend response if browser network is offline
         }
       }
+      // Resolve readable city name if backend stored a generic placeholder
+      const badCity = !r?.city || r.city === "Your current area" || r.city === "Live Location";
+      if (badCity && r?.location?.lat != null && r?.location?.lng != null) {
+        try {
+          const bdc = await fetch(
+            `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${r.location.lat}&longitude=${r.location.lng}&localityLanguage=en`
+          );
+          if (bdc.ok) {
+            const d = await bdc.json();
+            const resolved = [d.locality || d.city, d.principalSubdivision].filter(Boolean).join(", ");
+            if (resolved) r.city = resolved;
+          }
+        } catch {
+          // keep existing city
+        }
+      }
       setRoutine(r);
       const alertList = a.alerts || [];
       setAlerts(alertList);

@@ -37,12 +37,26 @@ export function OnboardingView({ liveLocation, initialHousehold, onComplete, onB
 
   useEffect(() => {
     let active = true;
+    const applyName = (name: string) => {
+      if (!active || !name || name === "Your current area") return;
+      setPlaceName(name);
+      setCity((prev) => (!prev.trim() || prev === "Your current area" ? name : prev));
+    };
     api
       .reverseGeocode(liveLocation.lat, liveLocation.lng)
-      .then((res) => {
-        if (!active || !res.place_name) return;
-        setPlaceName(res.place_name);
-        setCity((prev) => (prev.trim() ? prev : res.place_name));
+      .then(async (res) => {
+        if (res.place_name && res.place_name !== "Your current area") {
+          applyName(res.place_name);
+          return;
+        }
+        const bdc = await fetch(
+          `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${liveLocation.lat}&longitude=${liveLocation.lng}&localityLanguage=en`
+        );
+        if (bdc.ok) {
+          const d = await bdc.json();
+          const name = [d.locality || d.city, d.principalSubdivision].filter(Boolean).join(", ");
+          applyName(name);
+        }
       })
       .catch(() => {});
     return () => {
