@@ -154,6 +154,7 @@ async def compute_user_routine(
     plan_doc = {
         "date": date_str,
         "city": loc.get("city") or "Live Location",
+        "location": {"lat": loc["lat"], "lng": loc["lng"], "timezone": tz_name},
         "aqi_summary": {k: v for k, v in aqi.items() if not k.startswith("hourly_")},
         "checkpoint": {
             "id": cp_id,

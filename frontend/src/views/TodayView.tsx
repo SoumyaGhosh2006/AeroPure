@@ -25,6 +25,42 @@ export function TodayView({ onOpenSettings }: TodayViewProps) {
     setLoading(true);
     try {
       const [r, a, h] = await Promise.all([api.getTodayRoutine(true), api.listAlerts(), api.getHousehold()]);
+      // If cloud backend was rate-limited by Open-Meteo, fetch live Open-Meteo directly from the user's browser IP
+      if (r?.aqi_summary?.source !== "open-meteo-live" && r?.location?.lat != null && r?.location?.lng != null) {
+        try {
+          const { lat, lng, timezone = "Asia/Kolkata" } = r.location;
+          const [aqRes, wxRes] = await Promise.all([
+            fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lng}&hourly=pm2_5,pm10&timezone=${encodeURIComponent(timezone)}&forecast_days=1`),
+            fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&hourly=temperature_2m,wind_speed_10m&timezone=${encodeURIComponent(timezone)}&forecast_days=1`),
+          ]);
+          if (aqRes.ok && wxRes.ok) {
+            const aqJson = await aqRes.json();
+            const wxJson = await wxRes.json();
+            const hr = new Date().getHours();
+            const pm25 = Number(aqJson?.hourly?.pm2_5?.[hr]);
+            const wind = Number(wxJson?.hourly?.wind_speed_10m?.[hr]);
+            const temp = Number(wxJson?.hourly?.temperature_2m?.[hr]);
+            if (Number.isFinite(pm25)) {
+              const naqi = pm25 <= 30 ? Math.round((pm25 / 30) * 50)
+                : pm25 <= 60 ? Math.round(51 + ((pm25 - 30) / 30) * 49)
+                : pm25 <= 90 ? Math.round(101 + ((pm25 - 60) / 30) * 99)
+                : pm25 <= 120 ? Math.round(201 + ((pm25 - 90) / 30) * 99)
+                : pm25 <= 250 ? Math.round(301 + ((pm25 - 120) / 130) * 99)
+                : Math.round(401 + ((pm25 - 250) / 250) * 249);
+              r.aqi_summary = {
+                ...r.aqi_summary,
+                current_pm25: Math.round(pm25 * 10) / 10,
+                realtime_naqi: naqi,
+                current_wind_kmh: Number.isFinite(wind) ? Math.round(wind * 10) / 10 : r.aqi_summary.current_wind_kmh,
+                current_temp_c: Number.isFinite(temp) ? Math.round(temp * 10) / 10 : r.aqi_summary.current_temp_c,
+                source: "open-meteo-live",
+              };
+            }
+          }
+        } catch {
+          // Keep backend response if browser network is offline
+        }
+      }
       setRoutine(r);
       const alertList = a.alerts || [];
       setAlerts(alertList);
