@@ -1,10 +1,11 @@
 """FastAPI application entrypoint, global leak-free error handling, and scheduler lifespan."""
 
 from contextlib import asynccontextmanager
+import hmac
 import logging
 import uuid
 
-from fastapi import FastAPI, HTTPException, Request, status
+from fastapi import FastAPI, Header, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -14,7 +15,7 @@ from app.config import get_settings
 from app.routers import copilot, household, notifications, rooms, routine
 from app.security import get_client_ip, rate_limiter
 from app.services.llm_router import llm_router
-from app.services.notifier import start_scheduler, stop_scheduler
+from app.services.notifier import poll_and_dispatch_due_alerts, start_scheduler, stop_scheduler
 
 logging.basicConfig(
     level=logging.INFO,
@@ -113,3 +114,19 @@ app.include_router(rooms.router)
 app.include_router(routine.router)
 app.include_router(copilot.router)
 app.include_router(notifications.router)
+
+
+@app.post("/api/cron/checkpoint")
+async def trigger_checkpoint_cron(
+    request: Request,
+    x_cron_secret: str | None = Header(default=None, alias="X-Cron-Secret"),
+):
+    """External cron trigger (07:30, 14:15, 17:30, 21:30 IST) to recalibrate & send due FCM alarms."""
+    rate_limiter.check_rate_limit("public", ip=get_client_ip(request))
+    expected = settings.cron_secret.get_secret_value().strip()
+    if not expected:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Cron secret not configured.")
+    if not x_cron_secret or not hmac.compare_digest(x_cron_secret, expected):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid cron secret.")
+    await poll_and_dispatch_due_alerts()
+    return {"status": "ok", "ran_at": uuid.uuid4().hex[:8]}

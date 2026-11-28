@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     max_upload_bytes: int = Field(default=5_242_880, ge=100_000, le=20_971_520)
     allowed_image_formats: str = Field(default="JPEG,PNG,WEBP")
 
+    # Ground-Station AQI & External Cron (Optional)
+    waqi_api_token: SecretStr = Field(default=SecretStr(""))
+    openaq_api_key: SecretStr = Field(default=SecretStr(""))
+    cron_secret: SecretStr = Field(default=SecretStr(""))
+
     # Notification Scheduler
     enable_notification_scheduler: bool = Field(default=True)
     scheduler_poll_interval_sec: int = Field(default=60, ge=10, le=3600)

@@ -25,8 +25,11 @@ export function TodayView({ onOpenSettings }: TodayViewProps) {
     setLoading(true);
     try {
       const [r, a, h] = await Promise.all([api.getTodayRoutine(true), api.listAlerts(), api.getHousehold()]);
-      // If cloud backend was rate-limited by Open-Meteo, fetch live Open-Meteo directly from the user's browser IP
-      if (r?.aqi_summary?.source !== "open-meteo-live" && r?.location?.lat != null && r?.location?.lng != null) {
+      const isLiveBackend =
+        r?.aqi_summary?.source === "waqi-station" ||
+        r?.aqi_summary?.source === "openaq-station" ||
+        r?.aqi_summary?.source === "open-meteo-live";
+      if (!isLiveBackend && r?.location?.lat != null && r?.location?.lng != null) {
         try {
           const { lat, lng, timezone = "Asia/Kolkata" } = r.location;
           const [aqRes, wxRes] = await Promise.all([
@@ -191,16 +194,26 @@ export function TodayView({ onOpenSettings }: TodayViewProps) {
       {/* Live Checkpoint Status Strip */}
       {routine.checkpoint && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCE7E4] bg-[#FFFFFF] px-3.5 py-2.5 text-[13px]">
-          <div className="flex items-center gap-2 text-[#17221E]">
+          <div className="flex items-center gap-2 text-[#17221E] min-w-0">
             <span
-              className={`h-2.5 w-2.5 rounded-full ${
-                aqi.source === "open-meteo-live" ? "bg-[#1C7C54]" : "bg-[#C76713]"
+              className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                aqi.source === "waqi-station" || aqi.source === "openaq-station" || aqi.source === "open-meteo-live"
+                  ? "bg-[#1C7C54]"
+                  : "bg-[#C76713]"
               }`}
               aria-hidden="true"
             />
             <span className="font-semibold text-[#0F5C6E]">{routine.checkpoint.label}</span>
-            <span className="text-[#4C5953]">
-              · {aqi.source === "open-meteo-live" ? "Live" : "Offline Estimate"} · {routine.checkpoint.checked_at_time}
+            <span className="text-[#4C5953] truncate">
+              ·{" "}
+              {aqi.station_name
+                ? `Station: ${aqi.station_name} · Live`
+                : aqi.source === "open-meteo-live"
+                  ? "Live"
+                  : aqi.source === "stale-db-cache"
+                    ? `Stale (${aqi.stale_hours || 1}h ago)`
+                    : "Offline Estimate"}{" "}
+              · {routine.checkpoint.checked_at_time}
             </span>
           </div>
           <button

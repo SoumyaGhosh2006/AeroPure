@@ -115,5 +115,24 @@ class DatabaseStore:
         with self._lock:
             return list(self._read_local().get("users", {}).keys())
 
+    def get_global_doc(self, collection: str, doc_id: str) -> dict[str, Any] | None:
+        db = self._get_firestore()
+        if db is not None:
+            snap = db.collection(collection).document(doc_id).get()
+            return snap.to_dict() if snap.exists else None
+        with self._lock:
+            return self._read_local().get(f"_{collection}", {}).get(doc_id)
+
+    def set_global_doc(self, collection: str, doc_id: str, payload: dict[str, Any]) -> None:
+        db = self._get_firestore()
+        if db is not None:
+            db.collection(collection).document(doc_id).set(payload)
+            return
+        with self._lock:
+            store = self._read_local()
+            col = store.setdefault(f"_{collection}", {})
+            col[doc_id] = payload
+            self._write_local(store)
+
 
 db_store = DatabaseStore()
