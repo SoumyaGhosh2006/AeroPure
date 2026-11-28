@@ -43,7 +43,7 @@ Aeropure helps households protect their indoor air without guesswork. Using live
 | **Frontend** | React 19, TypeScript, Tailwind CSS, Vite PWA, HTML5 Canvas |
 | **Backend** | FastAPI, Pydantic v2, httpx, Pillow, APScheduler |
 | **Auth & Storage** | Firebase Authentication (Email/Password + Google), Cloud Firestore (with local JSON dev fallback) |
-| **Air & Geo Data** | Open-Meteo Air Quality & Weather APIs (free, no API key), OpenStreetMap Nominatim |
+| **Air & Geo Data** | **WAQI** (CPCB/WBPCB ground stations, US-EPA→µg/m³→NAQI calibrated), **OpenAQ v3**, **Open-Meteo** (weather + fallback), OpenStreetMap Nominatim |
 | **AI Router** | **Groq** (`qwen/qwen3.8-27b` vision, `openai/gpt-oss-20b` text) → **Gemini** (`gemini-3.8-flash`) → **Local Ollama** (`qwen3.5:4b`) |
 
 ---
@@ -89,5 +89,6 @@ cd frontend && npm test -- --run && npm run build
 
 ## Live Reliability & Transparency
 
-- **Open-Meteo Caching & Retry:** Hourly Open-Meteo responses are cached per coordinate grid cell for 15 minutes with automatic retry so cloud deployments stay fast and avoid upstream rate limits.
-- **Honest Status Badge:** The **Today** tab explicitly shows **`Live`** (green dot) when reading real-time Open-Meteo data vs. **`Offline Estimate`** (amber dot) if upstream weather/AQI is unreachable.
+- **Ground-Station Priority & Persistent Cache:** Reads **WAQI** (CPCB/WBPCB ground stations) → **OpenAQ v3** → **Open-Meteo** → last-known **Firestore `aqi_cache`** (`20 min` grid-cell TTL), never fabricating fake smog numbers.
+- **External Checkpoint Cron:** `POST /api/cron/checkpoint` (`X-Cron-Secret`) lets `cron-job.org` or GitHub Actions wake Render at `07:30`, `14:15`, `17:30`, and `21:30` IST to recalibrate and send FCM alarms.
+- **Honest Status Badge & Zero-404 PWA:** Displays `Station: <name> · Live` or `Stale (Xh ago)`, with `no-cache` headers in [vercel.json](frontend/vercel.json) and Workbox cache eviction.
