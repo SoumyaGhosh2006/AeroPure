@@ -1,12 +1,28 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, Info, RefreshCw, SlidersHorizontal, Sun } from "lucide-react";
-import { api } from "../services/api";
+import { api, resolvePlaceNameClient } from "../services/api";
 import { DualCurveChart } from "../components/DualCurveChart";
 import { AeropureLoader } from "../components/ui/AeropureLoader";
 import { HighlightText } from "../components/ui/HighlightText";
 import { PageHeader } from "../components/ui/PageHeader";
 import { SheetDrawer } from "../components/ui/SheetDrawer";
 import { TactileActionButton } from "../components/ui/TactileActionButton";
+
+function pm25ToNaqi(pm25: number): number {
+  const c = Math.max(0, pm25);
+  const bands: [number, number, number, number][] = [
+    [0, 30, 0, 50],
+    [30, 60, 51, 100],
+    [60, 90, 101, 200],
+    [90, 120, 201, 300],
+    [120, 250, 301, 400],
+    [250, 500, 401, 650],
+  ];
+  for (const [cLo, cHi, iLo, iHi] of bands) {
+    if (c <= cHi) return Math.round(iLo + ((c - cLo) / (cHi - cLo)) * (iHi - iLo));
+  }
+  return Math.round(650 + (c - 500) * 1.1);
+}
 
 interface TodayViewProps {
   onOpenSettings: () => void;
@@ -44,16 +60,10 @@ export function TodayView({ onOpenSettings }: TodayViewProps) {
             const wind = Number(wxJson?.hourly?.wind_speed_10m?.[hr]);
             const temp = Number(wxJson?.hourly?.temperature_2m?.[hr]);
             if (Number.isFinite(pm25)) {
-              const naqi = pm25 <= 30 ? Math.round((pm25 / 30) * 50)
-                : pm25 <= 60 ? Math.round(51 + ((pm25 - 30) / 30) * 49)
-                : pm25 <= 90 ? Math.round(101 + ((pm25 - 60) / 30) * 99)
-                : pm25 <= 120 ? Math.round(201 + ((pm25 - 90) / 30) * 99)
-                : pm25 <= 250 ? Math.round(301 + ((pm25 - 120) / 130) * 99)
-                : Math.round(401 + ((pm25 - 250) / 250) * 249);
               r.aqi_summary = {
                 ...r.aqi_summary,
                 current_pm25: Math.round(pm25 * 10) / 10,
-                realtime_naqi: naqi,
+                realtime_naqi: pm25ToNaqi(pm25),
                 current_wind_kmh: Number.isFinite(wind) ? Math.round(wind * 10) / 10 : r.aqi_summary.current_wind_kmh,
                 current_temp_c: Number.isFinite(temp) ? Math.round(temp * 10) / 10 : r.aqi_summary.current_temp_c,
                 source: "open-meteo-live",
@@ -67,18 +77,8 @@ export function TodayView({ onOpenSettings }: TodayViewProps) {
       // Resolve readable city name if backend stored a generic placeholder
       const badCity = !r?.city || r.city === "Your current area" || r.city === "Live Location";
       if (badCity && r?.location?.lat != null && r?.location?.lng != null) {
-        try {
-          const bdc = await fetch(
-            `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${r.location.lat}&longitude=${r.location.lng}&localityLanguage=en`
-          );
-          if (bdc.ok) {
-            const d = await bdc.json();
-            const resolved = [d.locality || d.city, d.principalSubdivision].filter(Boolean).join(", ");
-            if (resolved) r.city = resolved;
-          }
-        } catch {
-          // keep existing city
-        }
+        const resolved = await resolvePlaceNameClient(r.location.lat, r.location.lng);
+        if (resolved) r.city = resolved;
       }
       setRoutine(r);
       const alertList = a.alerts || [];

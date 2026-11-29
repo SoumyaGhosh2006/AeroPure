@@ -245,8 +245,9 @@ async def fetch_hourly_aqi_and_weather(
             )
             return _save_cache(payload)
 
-    # 4. Tertiary: Open-Meteo Air Quality + Weather
-    timeout = httpx.Timeout(connect=5.0, read=12.0, write=5.0, pool=5.0)
+    # 4. Tertiary: Open-Meteo Air Quality + Weather (skip on production cloud IP when no station token is set to avoid 429 stalls)
+    skip_cloud_openmeteo = settings.app_env.lower() == "production" and not waqi_token and not openaq_key
+    timeout = httpx.Timeout(connect=2.5, read=3.5, write=4.0, pool=4.0)
     aq_params = {
         "latitude": lat,
         "longitude": lng,
@@ -263,39 +264,40 @@ async def fetch_hourly_aqi_and_weather(
     }
     headers = {"User-Agent": "Aeropure/1.0"}
 
-    try:
-        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
-            aq_resp, wx_resp = await asyncio.gather(
-                client.get(_AQ_URL, params=aq_params),
-                client.get(_WX_URL, params=wx_params),
-            )
-        aq_resp.raise_for_status()
-        wx_resp.raise_for_status()
-        aq_data = aq_resp.json().get("hourly", {})
-        wx_data = wx_resp.json().get("hourly", {})
+    if not skip_cloud_openmeteo:
+        try:
+            async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+                aq_resp, wx_resp = await asyncio.gather(
+                    client.get(_AQ_URL, params=aq_params),
+                    client.get(_WX_URL, params=wx_params),
+                )
+            aq_resp.raise_for_status()
+            wx_resp.raise_for_status()
+            aq_data = aq_resp.json().get("hourly", {})
+            wx_data = wx_resp.json().get("hourly", {})
 
-        pm25_all = [float(x or 0.0) for x in aq_data.get("pm2_5", [])]
-        pm10_all = [float(x or 0.0) for x in aq_data.get("pm10", [])]
-        wind_all = [float(x or 5.0) for x in wx_data.get("wind_speed_10m", [])]
-        temp_all = [float(x or 15.0) for x in wx_data.get("temperature_2m", [])]
-        hum_all = [float(x or 60.0) for x in wx_data.get("relative_humidity_2m", [])]
-        times = aq_data.get("time", [])
+            pm25_all = [float(x or 0.0) for x in aq_data.get("pm2_5", [])]
+            pm10_all = [float(x or 0.0) for x in aq_data.get("pm10", [])]
+            wind_all = [float(x or 5.0) for x in wx_data.get("wind_speed_10m", [])]
+            temp_all = [float(x or 15.0) for x in wx_data.get("temperature_2m", [])]
+            hum_all = [float(x or 60.0) for x in wx_data.get("relative_humidity_2m", [])]
+            times = aq_data.get("time", [])
 
-        if len(pm25_all) >= 24 and len(wind_all) >= 24:
-            payload = _build_calibrated_payload(
-                pm25_24=pm25_all[:24],
-                wind_24=wind_all[:24],
-                current_pm25=pm25_all[now_hour],
-                current_pm10=pm10_all[now_hour] if len(pm10_all) > now_hour else pm25_all[now_hour] * 1.6,
-                current_wind=wind_all[now_hour],
-                current_temp=temp_all[now_hour] if len(temp_all) > now_hour else 18.0,
-                current_hum=hum_all[now_hour] if len(hum_all) > now_hour else 62.0,
-                times=times[:24],
-                source="open-meteo-live",
-            )
-            return _save_cache(payload)
-    except Exception as exc:
-        logger.warning("Open-Meteo fetch failed (%s) for (%s, %s).", type(exc).__name__, lat, lng)
+            if len(pm25_all) >= 24 and len(wind_all) >= 24:
+                payload = _build_calibrated_payload(
+                    pm25_24=pm25_all[:24],
+                    wind_24=wind_all[:24],
+                    current_pm25=pm25_all[now_hour],
+                    current_pm10=pm10_all[now_hour] if len(pm10_all) > now_hour else pm25_all[now_hour] * 1.6,
+                    current_wind=wind_all[now_hour],
+                    current_temp=temp_all[now_hour] if len(temp_all) > now_hour else 18.0,
+                    current_hum=hum_all[now_hour] if len(hum_all) > now_hour else 62.0,
+                    times=times[:24],
+                    source="open-meteo-live",
+                )
+                return _save_cache(payload)
+        except Exception as exc:
+            logger.warning("Open-Meteo fetch failed (%s) for (%s, %s).", type(exc).__name__, lat, lng)
 
     # 5. Last Resort: Return last-known reading from persistent DB cache flagged as stale
     if cached_doc and "payload" in cached_doc:

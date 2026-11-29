@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { BellRing, MapPin, ShieldCheck } from "lucide-react";
-import { api, type HouseholdResponse, type PurifierSpec } from "../services/api";
+import { api, resolvePlaceNameClient, type HouseholdResponse, type PurifierSpec } from "../services/api";
 import { registerPushNotifications } from "../services/notifications";
 import { AeropureBrand } from "../components/ui/AeropureBrand";
 
@@ -49,14 +49,8 @@ export function OnboardingView({ liveLocation, initialHousehold, onComplete, onB
           applyName(res.place_name);
           return;
         }
-        const bdc = await fetch(
-          `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${liveLocation.lat}&longitude=${liveLocation.lng}&localityLanguage=en`
-        );
-        if (bdc.ok) {
-          const d = await bdc.json();
-          const name = [d.locality || d.city, d.principalSubdivision].filter(Boolean).join(", ");
-          applyName(name);
-        }
+        const fallbackName = await resolvePlaceNameClient(liveLocation.lat, liveLocation.lng);
+        applyName(fallbackName);
       })
       .catch(() => {});
     return () => {

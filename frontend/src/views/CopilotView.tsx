@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Send, Utensils } from "lucide-react";
+import { Loader2, Send, Utensils } from "lucide-react";
 import { api } from "../services/api";
+import { AeropureLoader } from "../components/ui/AeropureLoader";
 import { HighlightText } from "../components/ui/HighlightText";
 import { PageHeader } from "../components/ui/PageHeader";
 
@@ -16,29 +17,45 @@ export function CopilotView() {
   const [stove, setStove] = useState<"gas" | "induction">("gas");
   const [cookRes, setCookRes] = useState<any>(null);
   const [cookBusy, setCookBusy] = useState(false);
+  const [cookError, setCookError] = useState("");
 
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState<any>(null);
   const [askBusy, setAskBusy] = useState(false);
+  const [askError, setAskError] = useState("");
 
   const runCookingPrep = async () => {
     setCookBusy(true);
+    setCookError("");
     try {
       const fd = new FormData();
       fd.append("dish_name", dish);
       fd.append("cooking_style", style);
       fd.append("stove_type", stove);
       setCookRes(await api.cookingPrep(fd));
+    } catch (err) {
+      setCookError(err instanceof Error ? err.message : "Could not get cooking smoke plan. Please try again.");
     } finally {
       setCookBusy(false);
     }
   };
 
   const runAsk = async (q = question) => {
-    if (!q.trim()) return;
+    const trimmed = q.trim();
+    if (!trimmed) {
+      setAskError("Please type a question first.");
+      return;
+    }
+    if (trimmed.length < 3) {
+      setAskError("Please type at least a few words so I can answer clearly.");
+      return;
+    }
     setAskBusy(true);
+    setAskError("");
     try {
-      setAnswer(await api.askCopilot(q.trim()));
+      setAnswer(await api.askCopilot(trimmed));
+    } catch (err) {
+      setAskError(err instanceof Error ? err.message : "Could not get an answer right now. Please try again.");
     } finally {
       setAskBusy(false);
     }
@@ -103,6 +120,12 @@ export function CopilotView() {
           {cookBusy ? "Checking smoke spread..." : "Get 3-Step Smoke Control Plan"}
         </button>
 
+        {cookError && (
+          <p role="alert" className="text-[14px] text-[#B83B28]">
+            {cookError}
+          </p>
+        )}
+
         {cookRes && (
           <div className="space-y-3 border-t border-[#E4E1D8] pt-4">
             <div className="flex flex-wrap gap-2">
@@ -130,7 +153,13 @@ export function CopilotView() {
       {/* What-If Copilot */}
       <section className="rounded-3xl border border-[#E4E1D8] bg-[#FFFFFF] p-5 space-y-3">
         <h2 className="font-display text-xl font-semibold text-[#17221E]">Ask About Your Air</h2>
-        <div className="flex gap-2">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            runAsk();
+          }}
+          className="flex gap-2"
+        >
           <input
             type="text"
             value={question}
@@ -139,17 +168,33 @@ export function CopilotView() {
             className="min-h-12 flex-1 rounded-xl border border-[#E4E1D8] bg-[#F6F5F0] px-3.5 text-[15px] text-[#17221E]"
           />
           <button
-            type="button"
+            type="submit"
             disabled={askBusy}
-            onClick={() => runAsk()}
             aria-label="Send question"
-            className="flex min-h-12 w-12 items-center justify-center rounded-xl bg-[#0F5C6E] text-white hover:bg-[#0B4958] cursor-pointer"
+            className="flex min-h-12 w-12 items-center justify-center rounded-xl bg-[#0F5C6E] text-white hover:bg-[#0B4958] disabled:opacity-60 cursor-pointer"
           >
-            <Send className="h-5 w-5" />
+            {askBusy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
           </button>
-        </div>
+        </form>
 
-        {answer && (
+        {askBusy && (
+          <AeropureLoader
+            compact
+            intervalMs={2000}
+            messages={[
+              "Sending your question...",
+              "Checking live outdoor air and your room...",
+            ]}
+          />
+        )}
+
+        {askError && (
+          <p role="alert" className="text-[14px] text-[#B83B28]">
+            {askError}
+          </p>
+        )}
+
+        {answer && !askBusy && (
           <div className="rounded-2xl bg-[#F6F5F0] p-4 space-y-2">
             <p className="text-[15px] text-[#17221E]">{answer.answer}</p>
             <HighlightText tone="safe">{answer.recommended_action_now}</HighlightText>

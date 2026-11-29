@@ -586,3 +586,18 @@ def test_end_to_end_backend_flow_offline_fallback(monkeypatch: pytest.MonkeyPatc
         hh_after = client.get("/api/household", headers=headers).json()
         assert hh_after["impact_totals"]["pm25_ug_avoided"] > 0
         assert hh_after["impact_totals"]["inr_saved"] > 0
+
+
+def test_cron_checkpoint_requires_valid_secret(monkeypatch):
+    from app.main import app, settings
+    from pydantic import SecretStr
+
+    client = TestClient(app)
+    monkeypatch.setattr(settings, "cron_secret", SecretStr(""))
+    assert client.post("/api/cron/checkpoint").status_code == 503
+
+    monkeypatch.setattr(settings, "cron_secret", SecretStr("super-secret-cron-token"))
+    assert client.post("/api/cron/checkpoint", headers={"X-Cron-Secret": "wrong"}).status_code == 401
+    ok = client.post("/api/cron/checkpoint", headers={"X-Cron-Secret": "super-secret-cron-token"})
+    assert ok.status_code == 200
+    assert ok.json()["status"] == "ok"

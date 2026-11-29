@@ -22,6 +22,19 @@ router = APIRouter(prefix="/api/rooms", tags=["rooms"])
 _ROOM_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
+def _validate_room_id(room_id: str) -> None:
+    if not _ROOM_ID_RE.match(room_id):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid room_id format.")
+
+
+def _get_user_room_or_404(uid: str, room_id: str) -> dict:
+    _validate_room_id(room_id)
+    room = db_store.get_subdoc(uid, "rooms", room_id)
+    if not room:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Room not found.")
+    return room
+
+
 def _make_photo_thumb(raw_bytes: bytes, label: str) -> dict[str, str]:
     """Create a compact (~15 KB) JPEG data-URL thumbnail so room photos persist across refreshes."""
     img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
@@ -115,11 +128,7 @@ async def rename_room(
 ):
     """Rename an existing room."""
     rate_limiter.check_rate_limit("user", ip=get_client_ip(request), account_id=user.uid)
-    if not _ROOM_ID_RE.match(room_id):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid room_id format.")
-    room = db_store.get_subdoc(user.uid, "rooms", room_id)
-    if not room:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Room not found.")
+    room = _get_user_room_or_404(user.uid, room_id)
     room["name"] = name.strip()
     db_store.put_subdoc(user.uid, "rooms", room_id, room)
     return room
@@ -133,11 +142,7 @@ async def clear_room_photos(
 ):
     """Delete saved wall photos for a room so the user can retake and recalibrate."""
     rate_limiter.check_rate_limit("user", ip=get_client_ip(request), account_id=user.uid)
-    if not _ROOM_ID_RE.match(room_id):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid room_id format.")
-    room = db_store.get_subdoc(user.uid, "rooms", room_id)
-    if not room:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Room not found.")
+    room = _get_user_room_or_404(user.uid, room_id)
     room["wall_photos"] = []
     db_store.put_subdoc(user.uid, "rooms", room_id, room)
     return room
@@ -151,8 +156,7 @@ async def delete_room(
 ):
     """Delete a room card."""
     rate_limiter.check_rate_limit("user", ip=get_client_ip(request), account_id=user.uid)
-    if not _ROOM_ID_RE.match(room_id):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid room_id format.")
+    _validate_room_id(room_id)
     db_store.delete_subdoc(user.uid, "rooms", room_id)
     return {"status": "deleted", "room_id": room_id}
 
@@ -174,16 +178,12 @@ async def simulate_purifier_move(
 ):
     """Recompute the 2D Age-of-Air & PM2.5 heatmap interactively when moving purifier or opening window."""
     rate_limiter.check_rate_limit("user", ip=get_client_ip(request), account_id=user.uid)
-    if not _ROOM_ID_RE.match(room_id):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid room_id format.")
+    _validate_room_id(room_id)
 
     user_doc = db_store.get_user_doc(user.uid)
     loc = require_user_location(user_doc)
     hh = user_doc.get("household") or {}
-
-    room = db_store.get_subdoc(user.uid, "rooms", room_id)
-    if not room:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Room not found.")
+    room = _get_user_room_or_404(user.uid, room_id)
 
     cadr = float(hh.get("purifier_cadr_m3h", 230.0))
 

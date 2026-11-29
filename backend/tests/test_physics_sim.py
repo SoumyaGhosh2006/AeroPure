@@ -121,3 +121,12 @@ def test_rasterizer_and_purifier_catalog():
     assert sum(cell == "PURIFIER" for row in ext.grid_20x20 for cell in row) == 1
     assert resolve_purifier_cadr("Xiaomi Smart Air Purifier 4 Lite", 230.0) == 360.0
     assert resolve_purifier_cadr("DIY CR Box", None) == 340.0
+
+
+def test_us_epa_aqi_to_pm25_calibration():
+    from app.services.aqi_weather import pm25_to_indian_naqi, us_epa_aqi_to_pm25
+
+    # US EPA AQI 150 corresponds to 55.4 ug/m3 -> Indian NAQI ~92
+    pm25 = us_epa_aqi_to_pm25(150)
+    assert 55.0 <= pm25 <= 56.0
+    assert 85 <= pm25_to_indian_naqi(pm25) <= 100

@@ -146,3 +146,16 @@ export const api = {
     }),
   testPush: () => request<any>("/api/notifications/test", { method: "POST" }),
 };
+
+export async function resolvePlaceNameClient(lat: number, lng: number): Promise<string> {
+  try {
+    const res = await fetch(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`
+    );
+    if (!res.ok) return "";
+    const d = await res.json();
+    return [d.locality || d.city, d.principalSubdivision].filter(Boolean).join(", ");
+  } catch {
+    return "";
+  }
+}
